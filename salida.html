@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salida vMix/OBS · Reportero en Vivo</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #msg { position: fixed; left: 12px; bottom: 10px; color: #666; font: 13px Arial, sans-serif; transition: opacity 1s; }
+  #msg.oculto { opacity: 0; }
+</style>
+</head>
+<body>
+<video id="v" playsinline autoplay></video>
+<div id="msg">Reportero en Vivo · esperando señal…</div>
+<script src="config.js"></script>
+<script src="comun.js"></script>
+<script>
+// Página limpia para vMix (entrada "Web Browser") u OBS ("Fuente de navegador").
+// Sin marcos ni botones: solo la imagen y el audio del reportero.
+const ID = param('id');
+const SID = uid(12);
+const v = document.getElementById('v'), msg = document.getElementById('msg');
+let ICE = [{ urls: 'stun:stun.l.google.com:19302' }];
+let pc = null, oid = null, pendiente = null, envios = 0, primera = true;
+
+function texto(t, ocultar) { msg.textContent = t; msg.classList.toggle('oculto', !!ocultar); }
+
+function reproducir() {
+  v.muted = false;
+  v.play().catch(() => { v.muted = true; v.play().catch(() => {}); texto('Haz clic para activar el audio'); });
+}
+document.body.addEventListener('click', () => { v.muted = false; v.play().catch(() => {}); texto('', true); });
+
+async function atender(oferta) {
+  oid = oferta.oid;
+  if (pc) { try { pc.close(); } catch (e) {} }
+  const mi = pc = new RTCPeerConnection({ iceServers: ICE });
+  const ms = new MediaStream();
+  v.srcObject = ms;
+  mi.ontrack = e => { ms.addTrack(e.track); reproducir(); };
+  mi.onconnectionstatechange = () => {
+    if (mi.connectionState === 'connected') texto('', true);
+    else if (mi.connectionState === 'failed' || mi.connectionState === 'disconnected') texto('Señal interrumpida, reconectando…');
+  };
+  await mi.setRemoteDescription({ type: 'offer', sdp: oferta.sdp });
+  const ans = await mi.createAnswer();
+  await mi.setLocalDescription(ans);
+  await esperarIce(mi, 2500);
+  if (pc !== mi) return;
+  pendiente = { oid: oferta.oid, sdp: mi.localDescription.sdp };
+  envios = 0;
+}
+
+async function sondeo() {
+  const datos = { id: ID, sid: SID, primera };
+  if (pendiente && envios < 3) { datos.respuesta = pendiente; envios++; }
+  const r = await api('salidaPoll', datos);
+  if (r.ice) ICE = r.ice;
+  if (primera) document.title = 'vMix · Reportero ' + r.monitor;
+  primera = false;
+  const vivo = r.rep && (r.now - r.rep.ts) < 12000;
+  if (!vivo && !(pc && pc.connectionState === 'connected')) texto('Reportero ' + r.monitor + ' · esperando que el reportero entre a su enlace…');
+  if (r.oferta && r.oferta.oid !== oid) atender(r.oferta).catch(e => console.warn(e));
+}
+
+if (!ID) texto('Enlace incompleto');
+else bucle(sondeo, () => (pc && pc.connectionState === 'connected') ? 3000 : 1500);
+</script>
+</body>
+</html>

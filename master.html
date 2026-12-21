@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor Master · Reportero en Vivo</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<div class="top">
+  <div class="marca"><b>BacsPro</b><span>Reportero en Vivo · Editor Master</span></div>
+  <button class="gris" id="salir">Salir</button>
+</div>
+<div class="centro">
+  <div class="panel">
+    <h2>Crear usuario (director)</h2>
+    <div class="fila">
+      <input id="nUsuario" placeholder="usuario (sin espacios)">
+      <input id="nClave" placeholder="clave">
+      <input id="nNombre" placeholder="nombre visible (ej. Canal 5 Deportes)">
+      <button class="rojo" id="crear">Crear</button>
+    </div>
+    <div class="err" id="err"></div>
+    <h2 style="margin-top:24px">Usuarios creados</h2>
+    <table>
+      <thead><tr><th>Usuario</th><th>Clave</th><th>Nombre</th><th>Acciones</th></tr></thead>
+      <tbody id="lista"><tr><td colspan="4" class="nota">Cargando…</td></tr></tbody>
+    </table>
+    <p class="nota" style="margin-top:20px">🔒 La clave del Editor Master no se cambia aquí: solo en la Hoja de Google (hoja <b>MASTER</b>, celda <b>B1</b>).</p>
+  </div>
+</div>
+<script src="config.js"></script>
+<script src="comun.js"></script>
+<script>
+const token = sessionStorage.getItem('rv_master');
+if (!token) location.href = 'index.html';
+const err = document.getElementById('err');
+
+function fallo(e) {
+  if (e.message === 'SESION') { sessionStorage.removeItem('rv_master'); location.href = 'index.html'; return; }
+  err.textContent = e.message;
+}
+
+async function listar() {
+  try {
+    const r = await api('masterListar', { token });
+    const tb = document.getElementById('lista');
+    tb.innerHTML = '';
+    if (!r.usuarios.length) tb.innerHTML = '<tr><td colspan="4" class="nota">No hay usuarios todavía.</td></tr>';
+    r.usuarios.forEach(u => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td></td><td><code></code></td><td></td><td class="fila"><button class="gris b1">Cambiar clave</button><button class="rojo b2">Eliminar</button></td>';
+      tr.children[0].textContent = u.usuario;
+      tr.querySelector('code').textContent = u.clave;
+      tr.children[2].textContent = u.nombre;
+      tr.querySelector('.b1').onclick = async () => {
+        const c = prompt('Nueva clave para ' + u.usuario + ':', '');
+        if (!c) return;
+        try { await api('masterClave', { token, usuario: u.usuario, clave: c }); aviso('Clave actualizada'); listar(); } catch (e) { fallo(e); }
+      };
+      tr.querySelector('.b2').onclick = async () => {
+        if (!confirm('¿Eliminar a ' + u.usuario + '? Sus 8 enlaces dejarán de funcionar para siempre.')) return;
+        try { await api('masterEliminar', { token, usuario: u.usuario }); aviso('Usuario eliminado'); listar(); } catch (e) { fallo(e); }
+      };
+      tb.appendChild(tr);
+    });
+  } catch (e) { fallo(e); }
+}
+
+document.getElementById('crear').onclick = async () => {
+  err.textContent = 'Creando…';
+  try {
+    await api('masterCrear', {
+      token,
+      usuario: document.getElementById('nUsuario').value,
+      clave: document.getElementById('nClave').value,
+      nombre: document.getElementById('nNombre').value
+    });
+    err.textContent = '';
+    ['nUsuario', 'nClave', 'nNombre'].forEach(i => document.getElementById(i).value = '');
+    aviso('Usuario creado con sus 8 enlaces fijos');
+    listar();
+  } catch (e) { fallo(e); }
+};
+document.getElementById('salir').onclick = () => { api('logout', { token }).catch(() => {}); sessionStorage.removeItem('rv_master'); location.href = 'index.html'; };
+listar();
+</script>
+</body>
+</html>

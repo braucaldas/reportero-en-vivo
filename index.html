@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BacsPro · Reportero en Vivo</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<div class="top">
+  <div class="marca"><b>BacsPro</b><span>Reportero en Vivo</span></div>
+  <button class="btn-oculto" id="btnMaster" title="Editor">●</button>
+</div>
+
+<div class="centro">
+  <div class="panel">
+    <h2>Perfiles</h2>
+    <p class="nota">Elige tu perfil de director e ingresa tu clave.</p>
+    <div class="perfiles" id="perfiles"><p class="nota">Cargando…</p></div>
+  </div>
+</div>
+
+<div class="modal" id="mLogin">
+  <div class="caja">
+    <h3 id="lTitulo">Ingresar</h3>
+    <input type="password" id="lClave" placeholder="Clave">
+    <div class="err" id="lErr"></div>
+    <div class="fila"><button class="rojo" id="lOk">Entrar</button><button class="gris" onclick="cerrar('mLogin')">Cancelar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="mMaster">
+  <div class="caja">
+    <h3>Editor Master</h3>
+    <input type="password" id="mClave" placeholder="Clave master">
+    <div class="err" id="mErr"></div>
+    <div class="fila"><button class="rojo" id="mOk">Entrar</button><button class="gris" onclick="cerrar('mMaster')">Cancelar</button></div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="comun.js"></script>
+<script>
+let usuarioSel = null;
+function cerrar(id) { document.getElementById(id).classList.remove('ver'); }
+function abrir(id) { document.getElementById(id).classList.add('ver'); }
+
+async function cargar() {
+  const cont = document.getElementById('perfiles');
+  try {
+    const r = await api('perfiles');
+    cont.innerHTML = '';
+    if (!r.perfiles.length) cont.innerHTML = '<p class="nota">Aún no hay perfiles. El administrador debe crearlos en el Editor Master.</p>';
+    r.perfiles.forEach(p => {
+      const d = document.createElement('div');
+      d.className = 'perfil';
+      d.innerHTML = '<div class="av"></div><div class="nom"></div><div class="nota"></div>';
+      d.querySelector('.av').textContent = (p.nombre || p.usuario).charAt(0).toUpperCase();
+      d.querySelector('.nom').textContent = p.nombre || p.usuario;
+      d.querySelector('.nota').textContent = '@' + p.usuario;
+      d.onclick = () => {
+        usuarioSel = p.usuario;
+        document.getElementById('lTitulo').textContent = 'Ingresar como ' + (p.nombre || p.usuario);
+        document.getElementById('lClave').value = '';
+        document.getElementById('lErr').textContent = '';
+        abrir('mLogin');
+        setTimeout(() => document.getElementById('lClave').focus(), 50);
+      };
+      cont.appendChild(d);
+    });
+  } catch (e) { cont.innerHTML = '<p class="err"></p>'; cont.firstChild.textContent = e.message; }
+}
+
+async function entrar() {
+  const err = document.getElementById('lErr');
+  err.textContent = 'Verificando…';
+  try {
+    const r = await api('login', { usuario: usuarioSel, clave: document.getElementById('lClave').value });
+    localStorage.setItem('rv_token', r.token);
+    localStorage.setItem('rv_nombre', r.nombre);
+    location.href = 'director.html';
+  } catch (e) { err.textContent = e.message; }
+}
+
+async function entrarMaster() {
+  const err = document.getElementById('mErr');
+  err.textContent = 'Verificando…';
+  try {
+    const r = await api('loginMaster', { clave: document.getElementById('mClave').value });
+    sessionStorage.setItem('rv_master', r.token);
+    location.href = 'master.html';
+  } catch (e) { err.textContent = e.message; }
+}
+
+document.getElementById('lOk').onclick = entrar;
+document.getElementById('lClave').onkeydown = e => { if (e.key === 'Enter') entrar(); };
+document.getElementById('mOk').onclick = entrarMaster;
+document.getElementById('mClave').onkeydown = e => { if (e.key === 'Enter') entrarMaster(); };
+document.getElementById('btnMaster').onclick = () => { document.getElementById('mClave').value = ''; document.getElementById('mErr').textContent = ''; abrir('mMaster'); };
+cargar();
+</script>
+</body>
+</html>

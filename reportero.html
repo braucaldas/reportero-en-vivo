@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Reportero · Reportero en Vivo</title>
+<link rel="stylesheet" href="estilos.css">
+<style>
+  body { overflow: hidden; background: #000; }
+  #inicio { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; background: #0b0e14; z-index: 30; }
+  #inicio .marca { font-size: 22px; }
+  #inicio h1 { margin: 0; font-size: 28px; }
+  #inicio label { width: 100%; max-width: 340px; font-size: 13px; color: #8b95a8; }
+  #inicio select { width: 100%; margin-top: 4px; font-size: 16px; padding: 12px; }
+  #inicio button { width: 100%; max-width: 340px; font-size: 18px; padding: 14px; }
+  #app { position: fixed; inset: 0; display: none; }
+  #lienzo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; touch-action: none; }
+  #tally { position: absolute; inset: 0; pointer-events: none; border: 10px solid transparent; z-index: 5; }
+  #tally.previo { border-color: #19c13a; } #tally.aire { border-color: #e3141b; }
+  #tallyTxt { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-weight: 800; padding: 3px 12px; border-radius: 4px; z-index: 6; display: none; font-size: 14px; }
+  #tally.previo + #tallyTxt { display: block; background: #19c13a; }
+  #tally.aire + #tallyTxt { display: block; background: #e3141b; }
+  #chips { position: absolute; top: 14px; left: 14px; z-index: 6; display: flex; gap: 6px; font-size: 11px; }
+  #chips span { background: rgba(0,0,0,.6); padding: 3px 8px; border-radius: 10px; }
+  .ok { color: #39d353; } .no { color: #ff6b6b; }
+  #ret { position: absolute; top: 14px; right: 14px; width: 34vw; max-width: 260px; min-width: 150px; z-index: 7; background: #000; border: 2px solid #444; border-radius: 6px; overflow: hidden; display: none; }
+  #ret video { width: 100%; display: block; aspect-ratio: 16/9; object-fit: contain; background: #111; }
+  #ret .rb { display: flex; }
+  #ret .rb button { flex: 1; border-radius: 0; font-size: 12px; padding: 6px; background: #1d2433; }
+  #verRet { position: absolute; top: 14px; right: 14px; z-index: 7; display: none; font-size: 12px; background: rgba(20,30,50,.85); }
+  #controles { position: absolute; left: 0; right: 0; bottom: 0; z-index: 8; background: linear-gradient(transparent, rgba(0,0,0,.85) 25%); padding: 26px 10px calc(10px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
+  #controles.min > :not(.f0) { display: none; }
+  .f { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+  .f button { background: rgba(40,50,70,.9); font-size: 13px; padding: 8px 10px; }
+  .f button.sel { background: #e31b23; }
+  .f select { font-size: 13px; padding: 6px; max-width: 45vw; }
+  .f input[type=range] { width: 160px; }
+  #giro { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; z-index: 4; pointer-events: none; color: #fff; font-size: 14px; }
+  @media (orientation: portrait) { #giro { display: flex; } #giro span { background: rgba(0,0,0,.6); padding: 6px 10px; border-radius: 6px; margin-top: 40vh; } }
+</style>
+</head>
+<body>
+<div id="inicio">
+  <div class="marca"><b>BacsPro</b><span>Reportero en Vivo</span></div>
+  <h1 id="titulo">Conectando…</h1>
+  <label>Cámara
+    <select id="iCam"><option value="back">Cámara principal (trasera)</option><option value="front">Cámara frontal</option></select>
+  </label>
+  <label>Audio
+    <select id="iAud"><option value="interno">Micrófono del teléfono</option><option value="externo">Entrada externa / Bluetooth</option></select>
+  </label>
+  <button class="rojo" id="entrar" disabled>ENTRAR</button>
+  <div class="err" id="iErr"></div>
+  <p class="nota" style="text-align:center;max-width:340px">Usa audífonos para escuchar el retorno sin eco. Pon el teléfono en horizontal.</p>
+</div>
+
+<div id="app">
+  <canvas id="lienzo" width="1280" height="720"></canvas>
+  <div id="giro"><span>↻ Gira el teléfono a horizontal</span></div>
+  <div id="tally"></div><div id="tallyTxt"></div>
+  <div id="chips"><span id="cDir">Director ✖</span><span id="cOut">vMix ✖</span><span id="cCal">720p</span></div>
+
+  <div id="ret">
+    <video id="retVid" playsinline autoplay></video>
+    <div class="rb"><button id="retMute">🔊 Silenciar</button><button id="retOcultar">Ocultar</button></div>
+  </div>
+  <button id="verRet">📺 Ver retorno</button>
+
+  <div id="controles">
+    <div class="f f0">
+      <button data-m="front">Frontal</button>
+      <button data-m="back">Principal</button>
+      <button data-m="dual">Doble</button>
+      <button id="plegar">▾</button>
+    </div>
+    <div class="f" id="fDual" style="display:none">
+      <button data-l="split">Pantalla partida</button>
+      <button data-l="pip">Picture-in-Picture</button>
+      <button id="swap">⇄ Cambiar grande/chica</button>
+    </div>
+    <div class="f">
+      <span>🔍</span><input type="range" id="zoom" min="1" max="4" step="0.1" value="1"><span id="zoomTxt">1.0x</span>
+      <select id="selLente" title="Lente"></select>
+      <select id="selMic" title="Audio"></select>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="comun.js"></script>
+<script>
+const ID = param('id');
+const RSID = uid(12);
+let ICE = [{ urls: 'stun:stun.l.google.com:19302' }];
+let estado = { tally: 'off', calidad: '720', retorno: false };
+
+const lienzo = document.getElementById('lienzo');
+const ctx = lienzo.getContext('2d');
+const vBack = document.createElement('video'), vFront = document.createElement('video');
+[vBack, vFront].forEach(v => { v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.autoplay = true; });
+
+let modo = 'back', layout = 'pip', grande = 'back';
+let pip = { x: 0.96, y: 0.06 }; // posición relativa del recuadro chico
+let camBack = null, camFront = null, mic = null;
+let lenteId = '', micId = '';
+let zoomDig = 1, zoomHw = false;
+let salidaVideo = null, salidaStream = null;
+const peers = { dir: null, out: null };
+let retOcultoUsuario = false;
+let wakeLock = null;
+
+/* ---------------- Cámaras ---------------- */
+function restricciones(cual) {
+  const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  if (cual === 'back') return Object.assign(base, lenteId ? { deviceId: { exact: lenteId } } : { facingMode: { ideal: 'environment' } });
+  return Object.assign(base, { facingMode: { ideal: 'user' } });
+}
+function parar(s) { if (s) s.getTracks().forEach(t => t.stop()); }
+
+async function abrir(cual) {
+  const s = await navigator.mediaDevices.getUserMedia({ video: restricciones(cual), audio: false });
+  if (cual === 'back') { parar(camBack); camBack = s; vBack.srcObject = s; vBack.play().catch(() => {}); }
+  else { parar(camFront); camFront = s; vFront.srcObject = s; vFront.play().catch(() => {}); }
+}
+const vivo = s => s && s.getVideoTracks()[0] && s.getVideoTracks()[0].readyState === 'live';
+
+async function setModo(m) {
+  try {
+    if (m === 'back') { parar(camFront); camFront = null; if (!vivo(camBack)) await abrir('back'); grande = 'back'; }
+    else if (m === 'front') { parar(camBack); camBack = null; if (!vivo(camFront)) await abrir('front'); grande = 'front'; }
+    else {
+      if (!vivo(camBack)) await abrir('back');
+      if (!vivo(camFront)) await abrir('front');
+      await new Promise(r => setTimeout(r, 900));
+      const tb = camBack.getVideoTracks()[0];
+      if (!vivo(camBack) || tb.muted) {
+        parar(camFront); camFront = null;
+        await abrir('back');
+        m = 'back';
+        aviso('Este teléfono no permite usar las dos cámaras al mismo tiempo', 4500);
+      }
+    }
+    modo = m;
+  } catch (e) { aviso('No se pudo abrir la cámara: ' + e.message, 4000); }
+  document.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('sel', b.dataset.m === modo));
+  document.getElementById('fDual').style.display = modo === 'dual' ? 'flex' : 'none';
+  document.querySelectorAll('[data-l]').forEach(b => b.classList.toggle('sel', b.dataset.l === layout));
+  prepararZoom();
+  listarDispositivos();
+}
+
+/* ---------------- Zoom (óptico si el teléfono lo permite, si no digital) ---------------- */
+function trackGrande() {
+  const s = grande === 'front' ? camFront : camBack;
+  return s && s.getVideoTracks()[0];
+}
+function prepararZoom() {
+  const t = trackGrande(), z = document.getElementById('zoom');
+  const caps = t && t.getCapabilities ? t.getCapabilities() : {};
+  zoomDig = 1;
+  if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+    zoomHw = true;
+    z.min = caps.zoom.min; z.max = Math.min(caps.zoom.max, 10); z.step = caps.zoom.step || 0.1;
+    const actual = (t.getSettings().zoom) || caps.zoom.min;
+    z.value = actual;
+  } else { zoomHw = false; z.min = 1; z.max = 4; z.step = 0.1; z.value = 1; }
+  document.getElementById('zoomTxt').textContent = Number(z.value).toFixed(1) + 'x';
+}
+function aplicarZoom(v) {
+  document.getElementById('zoomTxt').textContent = Number(v).toFixed(1) + 'x';
+  const t = trackGrande();
+  if (zoomHw && t) t.applyConstraints({ advanced: [{ zoom: Number(v) }] }).catch(() => {});
+  else zoomDig = Number(v);
+}
+
+/* ---------------- Audio ---------------- */
+async function abrirMic(deviceId) {
+  const s = await navigator.mediaDevices.getUserMedia({
+    audio: Object.assign({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }, deviceId ? { deviceId: { exact: deviceId } } : {}),
+    video: false
+  });
+  const nuevo = s.getAudioTracks()[0];
+  Object.values(peers).forEach(p => { if (p && p.aSender) p.aSender.replaceTrack(nuevo).catch(() => {}); });
+  if (salidaStream) {
+    salidaStream.getAudioTracks().forEach(t => salidaStream.removeTrack(t));
+    salidaStream.addTrack(nuevo);
+  }
+  parar(mic); mic = s; micId = deviceId || '';
+}
+
+function esFrontal(lbl) { return /front|frontal|user|delantera|facing front/i.test(lbl); }
+async function listarDispositivos() {
+  const devs = await navigator.mediaDevices.enumerateDevices();
+  const sl = document.getElementById('selLente'), sm = document.getElementById('selMic');
+  sl.innerHTML = '<option value="">Lente: automático</option>';
+  devs.filter(d => d.kind === 'videoinput' && !esFrontal(d.label)).forEach((d, i) => {
+    const o = document.createElement('option');
+    let n = d.label || ('Cámara ' + (i + 1));
+    n = n.replace(/Back Ultra Wide Camera/i, 'Gran angular').replace(/Back Telephoto Camera/i, 'Teleobjetivo').replace(/Back Camera/i, 'Normal');
+    o.value = d.deviceId; o.textContent = 'Lente: ' + n; sl.appendChild(o);
+  });
+  sl.value = lenteId;
+  sm.innerHTML = '';
+  devs.filter(d => d.kind === 'audioinput').forEach((d, i) => {
+    const o = document.createElement('option');
+    o.value = d.deviceId; o.textContent = '🎤 ' + (d.label || 'Micrófono ' + (i + 1)); sm.appendChild(o);
+  });
+  const actual = mic && mic.getAudioTracks()[0] && mic.getAudioTracks()[0].getSettings().deviceId;
+  if (actual) sm.value = actual;
+}
+
+function buscarExterno(devs) {
+  const ext = devs.filter(d => d.kind === 'audioinput' && /bluetooth|headset|airpods|auricular|usb|wired|externo|external|buds|hands/i.test(d.label));
+  return ext.length ? ext[0].deviceId : '';
+}
+
+/* ---------------- Dibujo en el lienzo (cámara, partida, PiP, zoom digital) ---------------- */
+function cubrir(v, dx, dy, dw, dh, z) {
+  if (!v || v.readyState < 2 || !v.videoWidth) return;
+  const vw = v.videoWidth, vh = v.videoHeight, r = dw / dh;
+  let sw = vw, sh = vw / r;
+  if (sh > vh) { sh = vh; sw = vh * r; }
+  sw /= z; sh /= z;
+  ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, dx, dy, dw, dh);
+}
+function rectPip() {
+  const W = lienzo.width, H = lienzo.height, pw = W * 0.32, ph = pw * H / W;
+  return { x: pip.x * (W - pw), y: pip.y * (H - ph), w: pw, h: ph };
+}
+function dibujar() {
+  const W = lienzo.width, H = lienzo.height;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  if (modo === 'dual') {
+    const vG = grande === 'back' ? vBack : vFront, vC = grande === 'back' ? vFront : vBack;
+    if (layout === 'split') { cubrir(vG, 0, 0, W / 2, H, zoomDig); cubrir(vC, W / 2, 0, W / 2, H, 1); ctx.fillStyle = '#000'; ctx.fillRect(W / 2 - 1, 0, 2, H); }
+    else {
+      cubrir(vG, 0, 0, W, H, zoomDig);
+      const p = rectPip(), b = Math.max(2, W / 400);
+      ctx.fillStyle = '#fff'; ctx.fillRect(p.x - b, p.y - b, p.w + 2 * b, p.h + 2 * b);
+      ctx.fillStyle = '#000'; ctx.fillRect(p.x, p.y, p.w, p.h);
+      cubrir(vC, p.x, p.y, p.w, p.h, 1);
+    }
+  } else cubrir(modo === 'front' ? vFront : vBack, 0, 0, W, H, zoomDig);
+  requestAnimationFrame(dibujar);
+}
+
+// Arrastrar el recuadro chico
+function aLienzo(ev) {
+  const r = lienzo.getBoundingClientRect(), W = lienzo.width, H = lienzo.height;
+  const s = Math.min(r.width / W, r.height / H), ox = (r.width - W * s) / 2, oy = (r.height - H * s) / 2;
+  return { x: (ev.clientX - r.left - ox) / s, y: (ev.clientY - r.top - oy) / s };
+}
+let arrastre = null;
+lienzo.addEventListener('pointerdown', ev => {
+  if (modo !== 'dual' || layout !== 'pip') return;
+  const p = aLienzo(ev), q = rectPip();
+  if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) {
+    arrastre = { dx: p.x - q.x, dy: p.y - q.y }; lienzo.setPointerCapture(ev.pointerId);
+  }
+});
+lienzo.addEventListener('pointermove', ev => {
+  if (!arrastre) return;
+  const p = aLienzo(ev), q = rectPip(), W = lienzo.width, H = lienzo.height;
+  pip.x = Math.min(1, Math.max(0, (p.x - arrastre.dx) / (W - q.w)));
+  pip.y = Math.min(1, Math.max(0, (p.y - arrastre.dy) / (H - q.h)));
+});
+['pointerup', 'pointercancel'].forEach(e => lienzo.addEventListener(e, () => { arrastre = null; }));
+
+/* ---------------- Calidad ---------------- */
+function setCalidad(q) {
+  const c = CALIDADES[q] || CALIDADES['720'];
+  if (lienzo.width !== c.w || lienzo.height !== c.h) { lienzo.width = c.w; lienzo.height = c.h; }
+  document.getElementById('cCal').textContent = q + 'p';
+  Object.keys(peers).forEach(r => aplicarBitrate(r));
+}
+function aplicarBitrate(rol) {
+  const p = peers[rol]; if (!p || !p.vSender) return;
+  const c = CALIDADES[estado.calidad] || CALIDADES['720'];
+  const par = p.vSender.getParameters();
+  if (!par.encodings || !par.encodings.length) return;
+  if (rol === 'dir') { // monitor del director: liviano para no gastar datos
+    par.encodings[0].maxBitrate = Math.min(c.br, 600000);
+    par.encodings[0].scaleResolutionDownBy = c.w > 640 ? 2 : 1;
+  } else {
+    par.encodings[0].maxBitrate = c.br;
+    par.encodings[0].scaleResolutionDownBy = 1;
+    par.degradationPreference = 'maintain-resolution'; // vMix recibe la resolución elegida; si falta red baja los cuadros, no el tamaño
+  }
+  par.encodings[0].maxFramerate = 30;
+  p.vSender.setParameters(par).catch(() => {});
+}
+
+/* ---------------- Estado que manda el director ---------------- */
+function aplicarEstado(st) {
+  const cambioCal = st.calidad !== estado.calidad;
+  estado = st;
+  const t = document.getElementById('tally');
+  t.className = st.tally === 'off' ? '' : st.tally;
+  document.getElementById('tallyTxt').textContent = st.tally === 'aire' ? 'AL AIRE' : 'PREVIO';
+  if (cambioCal) setCalidad(st.calidad);
+  mostrarRetorno();
+}
+function mostrarRetorno() {
+  const hay = estado.retorno;
+  document.getElementById('ret').style.display = hay && !retOcultoUsuario ? 'block' : 'none';
+  document.getElementById('verRet').style.display = hay && retOcultoUsuario ? 'block' : 'none';
+}
+
+/* ---------------- WebRTC (el reportero llama al director y a vMix) ---------------- */
+function cerrarPeer(rol) { const p = peers[rol]; if (p) { try { p.pc.close(); } catch (e) {} } peers[rol] = null; }
+
+async function crearOferta(rol, vsid) {
+  cerrarPeer(rol);
+  const pc = new RTCPeerConnection({ iceServers: ICE });
+  const p = peers[rol] = { pc, vsid, oid: uid(10), sdp: null, contestado: false, t0: Date.now(), fallo: false };
+  const vT = salidaVideo, aT = salidaStream.getAudioTracks()[0];
+  if (rol === 'dir') {
+    p.vSender = pc.addTrack(vT, salidaStream);
+    p.aSender = aT ? pc.addTrack(aT, salidaStream) : null;
+    const retMs = new MediaStream();
+    pc.ontrack = e => {
+      retMs.addTrack(e.track);
+      const rv = document.getElementById('retVid');
+      rv.srcObject = retMs; rv.play().catch(() => {});
+    };
+  } else {
+    p.vSender = pc.addTransceiver(vT, { direction: 'sendonly', streams: [salidaStream] }).sender;
+    p.aSender = aT ? pc.addTransceiver(aT, { direction: 'sendonly', streams: [salidaStream] }).sender : null;
+  }
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') p.fallo = true;
+    if (pc.connectionState === 'connected') aplicarBitrate(rol);
+    chips();
+  };
+  const of = await pc.createOffer();
+  await pc.setLocalDescription(of);
+  await esperarIce(pc, 2500);
+  if (peers[rol] === p) { p.sdp = pc.localDescription.sdp; aplicarBitrate(rol); }
+}
+
+function estadoPc(rol) { return peers[rol] ? peers[rol].pc.connectionState : 'none'; }
+function chips() {
+  const d = estadoPc('dir') === 'connected', o = estadoPc('out') === 'connected';
+  const cd = document.getElementById('cDir'), co = document.getElementById('cOut');
+  cd.textContent = 'Director ' + (d ? '✔' : '✖'); cd.className = d ? 'ok' : 'no';
+  co.textContent = 'vMix ' + (o ? '✔' : '✖'); co.className = o ? 'ok' : 'no';
+}
+
+let primera = true, ritmo = 1500;
+async function sondeo() {
+  const ofertas = {};
+  ['dir', 'out'].forEach(rol => {
+    const p = peers[rol];
+    if (p && p.sdp && !p.contestado) ofertas[rol] = { oid: p.oid, vsid: p.vsid, rsid: RSID, sdp: p.sdp };
+  });
+  const r = await api('reporteroPoll', {
+    id: ID, rsid: RSID, ofertas, primera,
+    info: { dir: estadoPc('dir'), out: estadoPc('out'), res: lienzo.width + 'x' + lienzo.height, bat: bateria }
+  });
+  if (r.ice) ICE = r.ice;
+  primera = false;
+  aplicarEstado(r.estado);
+  let todoOk = true;
+  for (const rol of ['dir', 'out']) {
+    const v = r.viewers[rol], hayVisor = v && (r.now - v.ts) < 12000;
+    const p = peers[rol], resp = r.respuestas[rol];
+    if (p && !p.contestado && p.sdp && resp && resp.oid === p.oid) {
+      p.contestado = true;
+      try { await p.pc.setRemoteDescription({ type: 'answer', sdp: resp.sdp }); } catch (e) { p.fallo = true; }
+    }
+    if (hayVisor) {
+      const vencida = p && !p.contestado && Date.now() - p.t0 > 25000;
+      if (p && p.pc.connectionState === 'connected') p.ultimaOk = Date.now();
+      const caida = p && p.contestado && p.pc.connectionState !== 'connected' && Date.now() - (p.ultimaOk || p.t0) > 20000;
+      if (!p || p.vsid !== v.sid || p.fallo || vencida || caida) { crearOferta(rol, v.sid).catch(e => console.warn(e)); todoOk = false; }
+      else if (estadoPc(rol) !== 'connected') todoOk = false;
+    }
+  }
+  ritmo = todoOk ? 2000 : 1500;
+  chips();
+}
+
+/* ---------------- Batería (informativo para el director) ---------------- */
+let bateria = '';
+if (navigator.getBattery) navigator.getBattery().then(b => {
+  const f = () => { bateria = '🔋' + Math.round(b.level * 100) + '%'; };
+  f(); b.addEventListener('levelchange', f);
+}).catch(() => {});
+
+async function pantallaEncendida() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pantallaEncendida(); });
+
+/* ---------------- Arranque ---------------- */
+async function validar() {
+  if (!ID) { document.getElementById('titulo').textContent = 'Enlace incompleto'; return; }
+  try {
+    const r = await api('reporteroPoll', { id: ID, rsid: RSID, primera: true, info: {} });
+    if (r.ice) ICE = r.ice;
+    estado = r.estado;
+    document.getElementById('titulo').textContent = 'REPORTERO ' + r.monitor;
+    document.title = 'Reportero ' + r.monitor + ' · Reportero en Vivo';
+    document.getElementById('entrar').disabled = false;
+  } catch (e) { document.getElementById('titulo').textContent = 'Enlace no válido'; document.getElementById('iErr').textContent = e.message; }
+}
+
+async function entrar() {
+  const err = document.getElementById('iErr');
+  err.textContent = 'Pidiendo permiso de cámara y micrófono…';
+  try {
+    // 1) Permiso de micrófono (necesario para ver los nombres de los dispositivos)
+    await abrirMic('');
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    if (document.getElementById('iAud').value === 'externo') {
+      const ext = buscarExterno(devs);
+      if (ext) await abrirMic(ext);
+      else aviso('No se detectó micrófono externo/Bluetooth. Se usa el del teléfono. Puedes cambiarlo abajo.', 5000);
+    }
+    // 2) Cámara
+    await setModo(document.getElementById('iCam').value);
+    // 3) Salida: lienzo + audio
+    setCalidad(estado.calidad);
+    requestAnimationFrame(dibujar);
+    salidaVideo = lienzo.captureStream(30).getVideoTracks()[0];
+    salidaStream = new MediaStream([salidaVideo, mic.getAudioTracks()[0]]);
+    document.getElementById('inicio').style.display = 'none';
+    document.getElementById('app').style.display = 'block';
+    pantallaEncendida();
+    aplicarEstado(estado);
+    bucle(sondeo, () => ritmo);
+  } catch (e) { err.textContent = 'Error: ' + e.message + '. Revisa los permisos de cámara/micrófono del navegador.'; }
+}
+
+/* ---------------- Botones ---------------- */
+document.getElementById('entrar').onclick = entrar;
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setModo(b.dataset.m));
+document.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { layout = b.dataset.l; document.querySelectorAll('[data-l]').forEach(x => x.classList.toggle('sel', x.dataset.l === layout)); });
+document.getElementById('swap').onclick = () => { grande = grande === 'back' ? 'front' : 'back'; prepararZoom(); };
+document.getElementById('zoom').oninput = e => aplicarZoom(e.target.value);
+document.getElementById('selLente').onchange = async e => {
+  lenteId = e.target.value;
+  try { await abrir('back'); if (modo === 'front') { modo = 'back'; grande = 'back'; parar(camFront); camFront = null; } }
+  catch (x) { aviso('No se pudo usar ese lente: ' + x.message, 4000); lenteId = ''; await abrir('back').catch(() => {}); }
+  setModo(modo);
+};
+document.getElementById('selMic').onchange = e => abrirMic(e.target.value).catch(x => aviso('No se pudo usar ese audio: ' + x.message, 4000));
+document.getElementById('plegar').onclick = () => {
+  const c = document.getElementById('controles'); c.classList.toggle('min');
+  document.getElementById('plegar').textContent = c.classList.contains('min') ? '▴' : '▾';
+};
+document.getElementById('retMute').onclick = () => {
+  const v = document.getElementById('retVid'); v.muted = !v.muted;
+  document.getElementById('retMute').textContent = v.muted ? '🔇 Activar audio' : '🔊 Silenciar';
+};
+document.getElementById('retOcultar').onclick = () => { retOcultoUsuario = true; mostrarRetorno(); };
+document.getElementById('verRet').onclick = () => { retOcultoUsuario = false; mostrarRetorno(); document.getElementById('retVid').play().catch(() => {}); };
+navigator.mediaDevices && navigator.mediaDevices.addEventListener && navigator.mediaDevices.addEventListener('devicechange', () => { if (mic) listarDispositivos().catch(() => {}); });
+validar();
+</script>
+</body>
+</html>

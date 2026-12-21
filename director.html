@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Director · Reportero en Vivo</title>
+<link rel="stylesheet" href="estilos.css">
+<style>
+  .retorno { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: #101622; border-bottom: 1px solid #1d2636; }
+  .retorno video { width: 160px; aspect-ratio: 16/9; background: #000; border-radius: 4px; object-fit: contain; }
+  .retorno label { font-size: 12px; color: #8b95a8; display: block; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 12px; }
+  @media (max-width: 1300px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+  .mon { background: #121826; border: 1px solid #1f2a3d; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .mon-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+  .estado { font-size: 12px; color: #8b95a8; }
+  .estado.on { color: #39d353; }
+  .vid { position: relative; aspect-ratio: 16/9; background: #000; border: 5px solid transparent; border-radius: 4px; overflow: hidden; }
+  .vid video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .vid.previo { border-color: #19c13a; }
+  .vid.aire { border-color: #e3141b; }
+  .vid .tag { position: absolute; top: 6px; left: 6px; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 3px; display: none; }
+  .vid.previo .tag { display: block; background: #19c13a; }
+  .vid.aire .tag { display: block; background: #e3141b; }
+  .vid .info { position: absolute; bottom: 4px; right: 6px; font-size: 11px; color: #ccc; text-shadow: 0 0 3px #000; }
+  .vid .vacio { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #475066; font-size: 13px; }
+  .tb { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .tb button { font-weight: 700; padding: 8px 4px; background: #222b3c; }
+  .tb button.sel[data-t=off] { background: #59627a; }
+  .tb button.sel[data-t=previo] { background: #19c13a; }
+  .tb button.sel[data-t=aire] { background: #e3141b; }
+  .mon .fila button, .mon select { font-size: 12px; padding: 6px 8px; }
+  .mon .fila { gap: 6px; }
+  .ret-on { background: #1565c0 !important; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="marca"><b>BacsPro</b><span>Reportero en Vivo</span></div>
+  <div class="fila"><span id="nombreDir" class="nota"></span><button class="gris" id="salir">Salir</button></div>
+</div>
+
+<div class="retorno">
+  <b>RETORNO DE ESTUDIO</b>
+  <div><label>Fuente de VIDEO para el reportero</label><select id="selVid"></select></div>
+  <div><label>Fuente de AUDIO para el reportero</label><select id="selAud"></select></div>
+  <button class="verde" id="activarFuentes">Activar fuentes</button>
+  <video id="prevRet" muted playsinline autoplay></video>
+  <button class="gris" id="retTodos">Enviar retorno a todos</button>
+  <button class="gris" id="retNinguno">Quitar retorno a todos</button>
+  <span class="nota" id="retEstado">Fuentes no activadas</span>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<script src="config.js"></script>
+<script src="comun.js"></script>
+<script>
+const token = localStorage.getItem('rv_token');
+if (!token) location.href = 'index.html';
+window.onSesionVencida = () => { localStorage.removeItem('rv_token'); alert('Tu sesión venció. Ingresa de nuevo.'); location.href = 'index.html'; };
+document.getElementById('nombreDir').textContent = localStorage.getItem('rv_nombre') || '';
+
+const SID = uid(12);
+let ICE = [{ urls: 'stun:stun.l.google.com:19302' }];
+let retStream = null;
+const mons = {}; // n -> datos del monitor
+
+/* ---------- Construcción de los 8 monitores ---------- */
+function crearMonitor(m) {
+  const el = document.createElement('div');
+  el.className = 'mon';
+  el.innerHTML = `
+    <div class="mon-head"><b>REPORTERO ${m.n}</b><span class="estado">Sin conexión</span></div>
+    <div class="vid"><video playsinline autoplay muted></video><div class="vacio">Esperando reportero…</div><div class="tag"></div><div class="info"></div></div>
+    <div class="tb"><button data-t="off">OFF</button><button data-t="previo">PREVIO</button><button data-t="aire">AL AIRE</button></div>
+    <div class="fila">
+      <select class="cal">${Object.keys(CALIDADES).map(k => `<option value="${k}">${CALIDADES[k].txt}</option>`).join('')}</select>
+      <button class="gris btnAud" title="Escuchar audio">🔇</button>
+      <button class="gris btnRet">Retorno: NO</button>
+    </div>
+    <div class="fila">
+      <button class="gris cpRep">📋 Enlace reportero</button>
+      <button class="gris cpOut">📋 Enlace vMix / OBS</button>
+    </div>`;
+  document.getElementById('grid').appendChild(el);
+  const d = mons[m.n] = {
+    n: m.n, el, rep: m.rep, out: m.out,
+    video: el.querySelector('video'), vid: el.querySelector('.vid'),
+    pc: null, oid: null, pendiente: null, envios: 0,
+    estado: { tally: 'off', calidad: '720', retorno: false }, bloqueo: 0, ms: null, stats: null
+  };
+  el.querySelectorAll('.tb button').forEach(b => b.onclick = () => cambiar(d, { tally: b.dataset.t }));
+  el.querySelector('.cal').onchange = e => cambiar(d, { calidad: e.target.value });
+  el.querySelector('.btnRet').onclick = () => cambiar(d, { retorno: !d.estado.retorno });
+  el.querySelector('.btnAud').onclick = () => {
+    const activar = d.video.muted;
+    Object.values(mons).forEach(o => { o.video.muted = true; o.el.querySelector('.btnAud').textContent = '🔇'; });
+    if (activar) { d.video.muted = false; d.video.play().catch(() => {}); el.querySelector('.btnAud').textContent = '🔊'; }
+  };
+  el.querySelector('.cpRep').onclick = () => copiar(urlPagina('reportero.html', d.rep));
+  el.querySelector('.cpOut').onclick = () => copiar(urlPagina('salida.html', d.out));
+  pintar(d);
+}
+
+function pintar(d) {
+  const st = d.estado;
+  d.vid.classList.toggle('previo', st.tally === 'previo');
+  d.vid.classList.toggle('aire', st.tally === 'aire');
+  d.vid.querySelector('.tag').textContent = st.tally === 'aire' ? 'AL AIRE' : 'PREVIO';
+  d.el.querySelectorAll('.tb button').forEach(b => b.classList.toggle('sel', b.dataset.t === st.tally));
+  d.el.querySelector('.cal').value = st.calidad;
+  const br = d.el.querySelector('.btnRet');
+  br.textContent = st.retorno ? 'Retorno: SÍ' : 'Retorno: NO';
+  br.classList.toggle('ret-on', !!st.retorno);
+}
+
+async function cambiar(d, cambio) {
+  Object.assign(d.estado, cambio);
+  d.bloqueo = Date.now() + 4000;
+  pintar(d);
+  if ('retorno' in cambio) aplicarRetorno(d);
+  try { const r = await api('directorEstado', Object.assign({ token, n: d.n }, cambio)); d.estado = r.estado; pintar(d); }
+  catch (e) { aviso('Error: ' + e.message); }
+}
+
+/* ---------- Retorno de estudio ---------- */
+async function listarFuentes() {
+  const devs = await navigator.mediaDevices.enumerateDevices();
+  const sv = document.getElementById('selVid'), sa = document.getElementById('selAud');
+  const v0 = sv.value, a0 = sa.value;
+  sv.innerHTML = '<option value="">(sin video)</option>';
+  sa.innerHTML = '<option value="">(sin audio)</option>';
+  devs.forEach((x, i) => {
+    const o = document.createElement('option');
+    o.value = x.deviceId; o.textContent = x.label || (x.kind + ' ' + (i + 1));
+    if (x.kind === 'videoinput') sv.appendChild(o);
+    if (x.kind === 'audioinput') sa.appendChild(o);
+  });
+  if (v0) sv.value = v0; if (a0) sa.value = a0;
+}
+
+async function activarFuentes() {
+  const vId = document.getElementById('selVid').value, aId = document.getElementById('selAud').value;
+  try {
+    if (retStream) retStream.getTracks().forEach(t => t.stop());
+    retStream = null;
+    if (!vId && !aId) {
+      const tmp = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      tmp.getTracks().forEach(t => t.stop());
+      await listarFuentes();
+      document.getElementById('retEstado').textContent = 'Elige las fuentes y pulsa "Activar fuentes" otra vez';
+      return;
+    }
+    retStream = await navigator.mediaDevices.getUserMedia({
+      video: vId ? { deviceId: { exact: vId }, width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 25 } } : false,
+      audio: aId ? { deviceId: { exact: aId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false
+    });
+    document.getElementById('prevRet').srcObject = retStream;
+    document.getElementById('retEstado').textContent = 'Fuentes activas ✔';
+    await listarFuentes();
+    Object.values(mons).forEach(aplicarRetorno);
+  } catch (e) { document.getElementById('retEstado').textContent = 'Error: ' + e.message; }
+}
+
+function aplicarRetorno(d) {
+  if (!d.pc) return;
+  d.pc.getTransceivers().forEach(t => {
+    const kind = t.receiver.track && t.receiver.track.kind;
+    let track = null;
+    if (d.estado.retorno && retStream) track = retStream.getTracks().find(x => x.kind === kind) || null;
+    t.sender.replaceTrack(track).catch(() => {});
+  });
+  if (d.pc.getSenders) d.pc.getSenders().forEach(s => {
+    if (!s.track || s.track.kind !== 'video') return;
+    const p = s.getParameters();
+    if (!p.encodings || !p.encodings.length) return;
+    p.encodings[0].maxBitrate = 700000;
+    s.setParameters(p).catch(() => {});
+  });
+}
+
+/* ---------- WebRTC: responder a la oferta del reportero ---------- */
+async function atender(d, oferta) {
+  d.oid = oferta.oid;
+  if (d.pc) { try { d.pc.close(); } catch (e) {} }
+  const pc = d.pc = new RTCPeerConnection({ iceServers: ICE });
+  d.ms = new MediaStream();
+  d.video.srcObject = d.ms;
+  pc.ontrack = e => { d.ms.addTrack(e.track); d.video.play().catch(() => {}); };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected') aplicarRetorno(d); };
+  await pc.setRemoteDescription({ type: 'offer', sdp: oferta.sdp });
+  pc.getTransceivers().forEach(t => { t.direction = 'sendrecv'; });
+  aplicarRetorno(d);
+  const ans = await pc.createAnswer();
+  await pc.setLocalDescription(ans);
+  await esperarIce(pc, 2500);
+  if (d.pc !== pc) return;
+  d.pendiente = { oid: oferta.oid, sdp: pc.localDescription.sdp };
+  d.envios = 0;
+}
+
+async function sondeo() {
+  const respuestas = {};
+  Object.values(mons).forEach(d => {
+    if (d.pendiente && d.envios < 3) { respuestas[d.n] = d.pendiente; d.envios++; }
+  });
+  const r = await api('directorPoll', { token, sid: SID, respuestas });
+  r.monitores.forEach(m => {
+    const d = mons[m.n]; if (!d) return;
+    if (Date.now() > d.bloqueo) { d.estado = m.estado; pintar(d); }
+    const vivo = m.rep && (r.now - m.rep.ts) < 12000;
+    const conectado = d.pc && d.pc.connectionState === 'connected';
+    const est = d.el.querySelector('.estado');
+    est.textContent = !vivo ? 'Sin conexión' : (conectado ? '● En línea' : 'Conectando…');
+    est.classList.toggle('on', !!(vivo && conectado));
+    d.vid.querySelector('.vacio').style.display = (vivo && conectado) ? 'none' : 'flex';
+    const info = m.rep && m.rep.info || {};
+    d.vid.querySelector('.info').textContent = vivo ? [info.res, info.out === 'connected' ? 'vMix ✔' : 'vMix ✖', info.bat].filter(Boolean).join(' · ') : '';
+    if (m.oferta && m.oferta.oid !== d.oid) atender(d, m.oferta).catch(e => console.warn(e));
+    if (!vivo && d.pc && d.pc.connectionState !== 'connected') { d.pc.close(); d.pc = null; d.oid = null; }
+  });
+}
+
+/* ---------- Inicio ---------- */
+async function iniciar() {
+  try {
+    const info = await api('directorInfo', { token });
+    ICE = info.ice || ICE;
+    document.getElementById('nombreDir').textContent = info.nombre;
+    info.monitores.forEach(crearMonitor);
+    bucle(sondeo, 2000);
+  } catch (e) {
+    if (e.message === 'SESION') return window.onSesionVencida();
+    document.getElementById('grid').textContent = 'Error: ' + e.message;
+  }
+  listarFuentes().catch(() => {});
+}
+
+document.getElementById('activarFuentes').onclick = activarFuentes;
+document.getElementById('retTodos').onclick = () => Object.values(mons).forEach(d => cambiar(d, { retorno: true }));
+document.getElementById('retNinguno').onclick = () => Object.values(mons).forEach(d => cambiar(d, { retorno: false }));
+document.getElementById('salir').onclick = () => { api('logout', { token }).catch(() => {}); localStorage.removeItem('rv_token'); location.href = 'index.html'; };
+navigator.mediaDevices && navigator.mediaDevices.addEventListener && navigator.mediaDevices.addEventListener('devicechange', () => listarFuentes().catch(() => {}));
+iniciar();
+</script>
+</body>
+</html>
