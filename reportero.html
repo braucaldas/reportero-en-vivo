@@ -31,7 +31,12 @@
   #ret .rb button { flex: 1; border-radius: 0; font-size: 12px; padding: 6px; background: #1d2433; }
   #verRet { position: absolute; top: 14px; right: 14px; z-index: 7; display: none; font-size: 12px; background: rgba(20,30,50,.85); }
   #controles { position: absolute; left: 0; right: 0; bottom: 0; z-index: 8; background: linear-gradient(transparent, rgba(0,0,0,.85) 25%); padding: 26px 10px calc(10px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
-  #controles.min > :not(.f0) { display: none; }
+  #controles.min { background: none; padding-top: 6px; }
+  #controles.min #fDual, #controles.min .fSel { display: none !important; }
+  #controles .f0 { transition: opacity .35s; }
+  #controles.min.esconder .f0 { opacity: 0; pointer-events: none; height: 0; overflow: hidden; margin: 0; }
+  .fZoom { background: rgba(0,0,0,.45); border-radius: 22px; padding: 4px 12px; align-self: center; }
+  #controles.min .fZoom input[type=range] { width: 52vw; max-width: 380px; }
   .f { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
   .f button { background: rgba(40,50,70,.9); font-size: 13px; padding: 8px 10px; }
   .f button.sel { background: #e31b23; }
@@ -80,10 +85,13 @@
       <button data-l="pip">Picture-in-Picture</button>
       <button id="swap">⇄ Cambiar grande/chica</button>
     </div>
-    <div class="f">
+    <div class="f fZoom">
       <span>🔍</span><input type="range" id="zoom" min="1" max="4" step="0.1" value="1"><span id="zoomTxt">1.0x</span>
+    </div>
+    <div class="f fSel">
       <select id="selLente" title="Lente"></select>
-      <select id="selMic" title="Audio"></select>
+      <select id="selMic" title="Fuente de audio"></select>
+      <button id="buscarMic" title="Buscar micrófonos conectados">🔄</button>
     </div>
   </div>
 </div>
@@ -203,12 +211,19 @@ async function listarDispositivos() {
   });
   sl.value = lenteId;
   sm.innerHTML = '';
-  devs.filter(d => d.kind === 'audioinput').forEach((d, i) => {
+  let nInt = 0;
+  devs.filter(d => d.kind === 'audioinput' && d.deviceId !== 'communications').forEach((d, i) => {
     const o = document.createElement('option');
-    o.value = d.deviceId; o.textContent = '🎤 ' + (d.label || 'Micrófono ' + (i + 1)); sm.appendChild(o);
+    const lbl = d.label || ('Micrófono ' + (i + 1));
+    let txt;
+    if (/bluetooth|airpods|buds|hands-?free|bt /i.test(lbl)) txt = '🎧 Bluetooth: ' + lbl;
+    else if (/usb|wired|headset|auricular|externo|external|lightning|jack|lavalier|rode|boya/i.test(lbl)) txt = '🎙 Externo: ' + lbl;
+    else if (d.deviceId === 'default') txt = '🎤 Predeterminado del sistema';
+    else { nInt++; txt = '📱 Micrófono del teléfono' + (nInt > 1 ? ' ' + nInt : '') + (d.label ? ' (' + lbl + ')' : ''); }
+    o.value = d.deviceId; o.textContent = txt; sm.appendChild(o);
   });
   const actual = mic && mic.getAudioTracks()[0] && mic.getAudioTracks()[0].getSettings().deviceId;
-  if (actual) sm.value = actual;
+  if (actual && [...sm.options].some(o => o.value === actual)) sm.value = actual;
 }
 
 function buscarExterno(devs) {
@@ -447,10 +462,23 @@ document.getElementById('selLente').onchange = async e => {
   setModo(modo);
 };
 document.getElementById('selMic').onchange = e => abrirMic(e.target.value).catch(x => aviso('No se pudo usar ese audio: ' + x.message, 4000));
+// Plegar: queda abajo solo el zoom; los botones se esconden solos y vuelven al tocar la pantalla
+let tEsconder = null;
+function esconderPronto(ms) {
+  clearTimeout(tEsconder);
+  const c = document.getElementById('controles');
+  c.classList.remove('esconder');
+  if (c.classList.contains('min')) tEsconder = setTimeout(() => c.classList.add('esconder'), ms || 1500);
+}
 document.getElementById('plegar').onclick = () => {
   const c = document.getElementById('controles'); c.classList.toggle('min');
-  document.getElementById('plegar').textContent = c.classList.contains('min') ? '▴' : '▾';
+  const min = c.classList.contains('min');
+  document.getElementById('plegar').textContent = min ? '▴' : '▾';
+  if (min) { esconderPronto(1200); aviso('Toca la pantalla para ver los botones', 2000); }
+  else { clearTimeout(tEsconder); c.classList.remove('esconder'); }
 };
+lienzo.addEventListener('click', () => { if (document.getElementById('controles').classList.contains('min')) esconderPronto(3000); });
+document.getElementById('buscarMic').onclick = async () => { await listarDispositivos().catch(() => {}); aviso('Lista de micrófonos actualizada'); };
 document.getElementById('retMute').onclick = () => {
   const v = document.getElementById('retVid'); v.muted = !v.muted;
   document.getElementById('retMute').textContent = v.muted ? '🔇 Activar audio' : '🔊 Silenciar';

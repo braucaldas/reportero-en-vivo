@@ -33,6 +33,19 @@
   .mon .fila button, .mon select { font-size: 12px; padding: 6px 8px; }
   .mon .fila { gap: 6px; }
   .ret-on { background: #1565c0 !important; }
+  .vwrap { display: flex; gap: 4px; }
+  .vwrap .vid { flex: 1; }
+  .vu { width: 12px; background: #05070b; border-radius: 3px; }
+  .btnGrande { background: transparent; padding: 0 4px; font-size: 16px; color: #aab3c5; }
+  .btnGrande:hover { color: #fff; }
+  #flotante { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; align-items: center; justify-content: center; z-index: 60; }
+  #flotante.ver { display: flex; }
+  #flotante .caja { position: relative; width: 85vw; height: 85vh; background: #000; border: 6px solid #333; border-radius: 8px; display: flex; gap: 6px; padding: 6px; }
+  #flotante .caja.previo { border-color: #19c13a; } #flotante .caja.aire { border-color: #e3141b; }
+  #flotante video { flex: 1; min-width: 0; height: 100%; object-fit: contain; background: #000; }
+  #flotante .vuG { width: 18px; height: 100%; background: #05070b; border-radius: 3px; }
+  #flotante .tit { position: absolute; top: -34px; left: 0; font-weight: 700; }
+  #flotante .cerrar { position: absolute; top: -40px; right: -6px; font-size: 22px; background: #c0161d; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
 </style>
 </head>
 <body>
@@ -72,8 +85,11 @@ function crearMonitor(m) {
   const el = document.createElement('div');
   el.className = 'mon';
   el.innerHTML = `
-    <div class="mon-head"><b>REPORTERO ${m.n}</b><span class="estado">Sin conexión</span></div>
-    <div class="vid"><video playsinline autoplay muted></video><div class="vacio">Esperando reportero…</div><div class="tag"></div><div class="info"></div></div>
+    <div class="mon-head"><b>REPORTERO ${m.n}</b><span><span class="estado">Sin conexión</span> <button class="btnGrande" title="Ver en grande">▭</button></span></div>
+    <div class="vwrap">
+      <div class="vid"><video playsinline autoplay muted></video><div class="vacio">Esperando reportero…</div><div class="tag"></div><div class="info"></div></div>
+      <canvas class="vu" width="12" height="120" title="Nivel de audio del reportero"></canvas>
+    </div>
     <div class="tb"><button data-t="off">OFF</button><button data-t="previo">PREVIO</button><button data-t="aire">AL AIRE</button></div>
     <div class="fila">
       <select class="cal">${Object.keys(CALIDADES).map(k => `<option value="${k}">${CALIDADES[k].txt}</option>`).join('')}</select>
@@ -89,8 +105,10 @@ function crearMonitor(m) {
     n: m.n, el, rep: m.rep, out: m.out,
     video: el.querySelector('video'), vid: el.querySelector('.vid'),
     pc: null, oid: null, pendiente: null, envios: 0,
-    estado: { tally: 'off', calidad: '720', retorno: false }, bloqueo: 0, ms: null, stats: null
+    estado: { tally: 'off', calidad: '720', retorno: false }, bloqueo: 0, ms: null, stats: null,
+    vu: el.querySelector('.vu'), analizador: null, nivel: 0, pico: 0, picoT: 0
   };
+  el.querySelector('.btnGrande').onclick = () => abrirFlotante(d);
   el.querySelectorAll('.tb button').forEach(b => b.onclick = () => cambiar(d, { tally: b.dataset.t }));
   el.querySelector('.cal').onchange = e => cambiar(d, { calidad: e.target.value });
   el.querySelector('.btnRet').onclick = () => cambiar(d, { retorno: !d.estado.retorno });
@@ -114,6 +132,7 @@ function pintar(d) {
   const br = d.el.querySelector('.btnRet');
   br.textContent = st.retorno ? 'Retorno: SÍ' : 'Retorno: NO';
   br.classList.toggle('ret-on', !!st.retorno);
+  if (flot.d === d) pintarFlotante();
 }
 
 async function cambiar(d, cambio) {
@@ -188,7 +207,7 @@ async function atender(d, oferta) {
   const pc = d.pc = new RTCPeerConnection({ iceServers: ICE });
   d.ms = new MediaStream();
   d.video.srcObject = d.ms;
-  pc.ontrack = e => { d.ms.addTrack(e.track); d.video.play().catch(() => {}); };
+  pc.ontrack = e => { d.ms.addTrack(e.track); d.video.play().catch(() => {}); if (e.track.kind === 'audio') conectarVu(d, e.track); };
   pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected') aplicarRetorno(d); };
   await pc.setRemoteDescription({ type: 'offer', sdp: oferta.sdp });
   pc.getTransceivers().forEach(t => { t.direction = 'sendrecv'; });
@@ -223,6 +242,80 @@ async function sondeo() {
   });
 }
 
+/* ---------- Vúmetros ---------- */
+let actx = null;
+function audioCtx() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  return actx;
+}
+document.addEventListener('pointerdown', () => { if (actx && actx.state !== 'running') actx.resume(); }, true);
+function conectarVu(d, track) {
+  const ac = audioCtx();
+  if (ac.state !== 'running') aviso('Haz clic en cualquier parte de la página para activar los vúmetros', 4000);
+  const src = ac.createMediaStreamSource(new MediaStream([track]));
+  const an = ac.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0;
+  src.connect(an);
+  d.analizador = an; d.buf = new Float32Array(an.fftSize);
+}
+function pintarVu(cv, nivel, pico) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.fillStyle = '#05070b'; g.fillRect(0, 0, W, H);
+  const h = H * nivel;
+  const grad = g.createLinearGradient(0, H, 0, 0);
+  grad.addColorStop(0, '#19c13a'); grad.addColorStop(0.7, '#19c13a'); grad.addColorStop(0.85, '#f5c400'); grad.addColorStop(1, '#e3141b');
+  g.fillStyle = grad; g.fillRect(1, H - h, W - 2, h);
+  g.fillStyle = '#fff'; g.fillRect(1, H - H * pico - 1, W - 2, 2);
+  g.fillStyle = 'rgba(255,255,255,.25)';
+  [-6, -12, -18, -30].forEach(db => { const y = H - H * ((db + 48) / 48); g.fillRect(0, y, 3, 1); });
+}
+function bucleVu() {
+  const ahora = performance.now();
+  Object.values(mons).forEach(d => {
+    let objetivo = 0;
+    const activo = d.analizador && d.pc && d.pc.connectionState === 'connected';
+    if (activo) {
+      d.analizador.getFloatTimeDomainData(d.buf);
+      let p = 0; for (let i = 0; i < d.buf.length; i++) { const a = Math.abs(d.buf[i]); if (a > p) p = a; }
+      const db = p > 0 ? 20 * Math.log10(p) : -100;
+      objetivo = Math.max(0, Math.min(1, (db + 48) / 48)); // escala de -48 dB a 0 dB
+    }
+    d.nivel = objetivo > d.nivel ? objetivo : Math.max(objetivo, d.nivel - 0.025);
+    if (d.nivel >= d.pico || ahora - d.picoT > 1500) { d.pico = d.nivel; d.picoT = ahora; }
+    pintarVu(d.vu, d.nivel, d.pico);
+    if (flot.d === d) pintarVu(flot.vu, d.nivel, d.pico);
+  });
+  requestAnimationFrame(bucleVu);
+}
+
+/* ---------- Ventana flotante (85%) ---------- */
+const flot = { d: null, el: null, video: null, vu: null };
+function abrirFlotante(d) {
+  if (!flot.el) {
+    const el = document.createElement('div');
+    el.id = 'flotante';
+    el.innerHTML = '<div class="caja"><div class="tit"></div><button class="cerrar" title="Cerrar (Esc)">✕</button><video playsinline autoplay muted></video><canvas class="vuG" width="18" height="400"></canvas></div>';
+    document.body.appendChild(el);
+    flot.el = el; flot.video = el.querySelector('video'); flot.vu = el.querySelector('canvas');
+    el.querySelector('.cerrar').onclick = cerrarFlotante;
+    el.addEventListener('click', e => { if (e.target === el) cerrarFlotante(); });
+  }
+  flot.d = d;
+  flot.el.querySelector('.tit').textContent = 'REPORTERO ' + d.n;
+  flot.video.srcObject = d.ms || null;
+  flot.video.play().catch(() => {});
+  pintarFlotante();
+  flot.el.classList.add('ver');
+}
+function pintarFlotante() {
+  if (!flot.d || !flot.el) return;
+  const c = flot.el.querySelector('.caja');
+  c.classList.toggle('previo', flot.d.estado.tally === 'previo');
+  c.classList.toggle('aire', flot.d.estado.tally === 'aire');
+  if (flot.d.ms && flot.video.srcObject !== flot.d.ms) { flot.video.srcObject = flot.d.ms; flot.video.play().catch(() => {}); }
+}
+function cerrarFlotante() { if (!flot.el) return; flot.el.classList.remove('ver'); flot.video.srcObject = null; flot.d = null; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarFlotante(); });
+
 /* ---------- Inicio ---------- */
 async function iniciar() {
   try {
@@ -231,6 +324,7 @@ async function iniciar() {
     document.getElementById('nombreDir').textContent = info.nombre;
     info.monitores.forEach(crearMonitor);
     bucle(sondeo, 2000);
+    requestAnimationFrame(bucleVu);
   } catch (e) {
     if (e.message === 'SESION') return window.onSesionVencida();
     document.getElementById('grid').textContent = 'Error: ' + e.message;
