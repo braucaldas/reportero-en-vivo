@@ -51,8 +51,9 @@
 <script src="config.js"></script>
 <script src="comun.js"></script>
 <script>
-// Si ya hay una sesión abierta en este navegador, entra directo al panel
-if (localStorage.getItem('rv_token') && !param('salir')) location.href = 'director.html';
+// La pantalla de inicio siempre muestra el panel de ingreso.
+// Si quedó una sesión vieja guardada en este navegador, se cierra.
+localStorage.removeItem('rv_token');
 
 document.getElementById('fLogin').onsubmit = async ev => {
   ev.preventDefault();
