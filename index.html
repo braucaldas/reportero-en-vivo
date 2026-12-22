@@ -3,30 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BacsPro · Reportero en Vivo</title>
+<title>BACS · Reportero en Vivo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&display=swap">
 <link rel="stylesheet" href="estilos.css">
+<style>
+  body { background: radial-gradient(ellipse 70% 45% at 50% 0%, #1c2a55 0%, #0b0e14 70%) fixed, #0b0e14; min-height: 100vh; }
+  .btn-oculto { position: fixed; top: 8px; right: 8px; }
+  .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .login { width: 100%; max-width: 330px; background: #15181f; border: 1px solid #2a2f3a; border-radius: 16px; padding: 26px 22px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.55); }
+  .login .marca { flex-direction: column; gap: 10px; margin-bottom: 26px; }
+  .login .marca img { height: 30px; }
+  .login .rv { font-size: 28px; }
+  .login p { font-size: 13px; color: #a3abba; margin: 0 0 12px; }
+  .login label { display: block; font-size: 12px; font-weight: 600; color: #c5cbd6; margin: 12px 0 5px; }
+  .login input { width: 100%; background: #1c2029; border: 1px solid #2f3542; padding: 11px 10px; border-radius: 8px; }
+  .login input:focus { outline: none; border-color: #4a6cf7; box-shadow: 0 0 0 2px rgba(74,108,247,.25); }
+  .login .entrar { width: 100%; margin-top: 22px; background: #4a6cf7; font-weight: 700; padding: 11px; border-radius: 8px; }
+  .login .pie { font-size: 12px; color: #8b95a8; margin-top: 12px; }
+</style>
 </head>
 <body>
-<div class="top">
-  <div class="marca"><b>BacsPro</b><span>Reportero en Vivo</span></div>
-  <button class="btn-oculto" id="btnMaster" title="Editor">●</button>
-</div>
+<button class="btn-oculto" id="btnMaster" title="Editor">●</button>
 
-<div class="centro">
-  <div class="panel">
-    <h2>Perfiles</h2>
-    <p class="nota">Elige tu perfil de director e ingresa tu clave.</p>
-    <div class="perfiles" id="perfiles"><p class="nota">Cargando…</p></div>
-  </div>
-</div>
-
-<div class="modal" id="mLogin">
-  <div class="caja">
-    <h3 id="lTitulo">Ingresar</h3>
-    <input type="password" id="lClave" placeholder="Clave">
-    <div class="err" id="lErr"></div>
-    <div class="fila"><button class="rojo" id="lOk">Entrar</button><button class="gris" onclick="cerrar('mLogin')">Cancelar</button></div>
-  </div>
+<div class="login-wrap">
+  <form class="login" id="fLogin" autocomplete="on">
+    <div class="marca"><img src="bacs-logo.png" alt="BACS"><span class="rv">Reportero<small>en</small><em>Vivo</em></span></div>
+    <p>Entra con el usuario y la contraseña que te dio el editor master.</p>
+    <label for="lUsuario">Usuario</label>
+    <input id="lUsuario" name="username" placeholder="usuario" autocomplete="username" autocapitalize="none" autofocus>
+    <label for="lClave">Contraseña</label>
+    <input id="lClave" name="password" type="password" placeholder="contraseña" autocomplete="current-password">
+    <div class="err" id="lErr" style="margin-top:8px"></div>
+    <button class="entrar" type="submit" id="lOk">Entrar</button>
+    <div class="pie">¿No tienes perfil u olvidaste tu contraseña? Pídelo al editor master.</div>
+  </form>
 </div>
 
 <div class="modal" id="mMaster">
@@ -34,53 +44,27 @@
     <h3>Editor Master</h3>
     <input type="password" id="mClave" placeholder="Clave master">
     <div class="err" id="mErr"></div>
-    <div class="fila"><button class="rojo" id="mOk">Entrar</button><button class="gris" onclick="cerrar('mMaster')">Cancelar</button></div>
+    <div class="fila"><button class="rojo" id="mOk">Entrar</button><button class="gris" id="mCancelar">Cancelar</button></div>
   </div>
 </div>
 
 <script src="config.js"></script>
 <script src="comun.js"></script>
 <script>
-let usuarioSel = null;
-function cerrar(id) { document.getElementById(id).classList.remove('ver'); }
-function abrir(id) { document.getElementById(id).classList.add('ver'); }
+// Si ya hay una sesión abierta en este navegador, entra directo al panel
+if (localStorage.getItem('rv_token') && !param('salir')) location.href = 'director.html';
 
-async function cargar() {
-  const cont = document.getElementById('perfiles');
+document.getElementById('fLogin').onsubmit = async ev => {
+  ev.preventDefault();
+  const err = document.getElementById('lErr'), btn = document.getElementById('lOk');
+  err.textContent = ''; btn.disabled = true; btn.textContent = 'Verificando…';
   try {
-    const r = await api('perfiles');
-    cont.innerHTML = '';
-    if (!r.perfiles.length) cont.innerHTML = '<p class="nota">Aún no hay perfiles. El administrador debe crearlos en el Editor Master.</p>';
-    r.perfiles.forEach(p => {
-      const d = document.createElement('div');
-      d.className = 'perfil';
-      d.innerHTML = '<div class="av"></div><div class="nom"></div><div class="nota"></div>';
-      d.querySelector('.av').textContent = (p.nombre || p.usuario).charAt(0).toUpperCase();
-      d.querySelector('.nom').textContent = p.nombre || p.usuario;
-      d.querySelector('.nota').textContent = '@' + p.usuario;
-      d.onclick = () => {
-        usuarioSel = p.usuario;
-        document.getElementById('lTitulo').textContent = 'Ingresar como ' + (p.nombre || p.usuario);
-        document.getElementById('lClave').value = '';
-        document.getElementById('lErr').textContent = '';
-        abrir('mLogin');
-        setTimeout(() => document.getElementById('lClave').focus(), 50);
-      };
-      cont.appendChild(d);
-    });
-  } catch (e) { cont.innerHTML = '<p class="err"></p>'; cont.firstChild.textContent = e.message; }
-}
-
-async function entrar() {
-  const err = document.getElementById('lErr');
-  err.textContent = 'Verificando…';
-  try {
-    const r = await api('login', { usuario: usuarioSel, clave: document.getElementById('lClave').value });
+    const r = await api('login', { usuario: document.getElementById('lUsuario').value, clave: document.getElementById('lClave').value });
     localStorage.setItem('rv_token', r.token);
     localStorage.setItem('rv_nombre', r.nombre);
     location.href = 'director.html';
-  } catch (e) { err.textContent = e.message; }
-}
+  } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Entrar'; }
+};
 
 async function entrarMaster() {
   const err = document.getElementById('mErr');
@@ -91,13 +75,14 @@ async function entrarMaster() {
     location.href = 'master.html';
   } catch (e) { err.textContent = e.message; }
 }
-
-document.getElementById('lOk').onclick = entrar;
-document.getElementById('lClave').onkeydown = e => { if (e.key === 'Enter') entrar(); };
 document.getElementById('mOk').onclick = entrarMaster;
 document.getElementById('mClave').onkeydown = e => { if (e.key === 'Enter') entrarMaster(); };
-document.getElementById('btnMaster').onclick = () => { document.getElementById('mClave').value = ''; document.getElementById('mErr').textContent = ''; abrir('mMaster'); };
-cargar();
+document.getElementById('mCancelar').onclick = () => document.getElementById('mMaster').classList.remove('ver');
+document.getElementById('btnMaster').onclick = () => {
+  document.getElementById('mClave').value = ''; document.getElementById('mErr').textContent = '';
+  document.getElementById('mMaster').classList.add('ver');
+  setTimeout(() => document.getElementById('mClave').focus(), 50);
+};
 </script>
 </body>
 </html>

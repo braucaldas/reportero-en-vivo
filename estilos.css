@@ -6,9 +6,13 @@ button:hover { filter: brightness(1.2); }
 button:disabled { opacity: .5; cursor: default; }
 select, input { background: #151b27; color: #fff; border: 1px solid #2f3a50; border-radius: 6px; padding: 8px; }
 .top { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; background: #0f1420; border-bottom: 1px solid #1d2636; }
-.marca { font-size: 18px; letter-spacing: .5px; }
-.marca b { color: #e31b23; font-weight: 800; }
-.marca span { color: #fff; margin-left: 6px; }
+.marca { display: flex; align-items: center; gap: 10px; }
+.marca img { height: 24px; display: block; }
+.rv { font-family: 'Fredoka', 'Arial Rounded MT Bold', Arial, sans-serif; font-weight: 700; font-size: 24px; color: #ffd400; line-height: 1; white-space: nowrap; }
+.rv small { color: #fff; font-size: .72em; margin: 0 1px; }
+.rv em { color: #e3141b; font-style: normal; }
+.marca .sub { color: #8b95a8; font-size: 14px; margin-left: 6px; }
+@media (max-width: 600px) { .marca img { height: 18px; } .rv { font-size: 18px; } }
 .btn-oculto { background: transparent; color: #2a3142; font-size: 11px; padding: 2px 6px; opacity: .35; }
 .btn-oculto:hover { opacity: 1; color: #888; }
 .centro { display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px; }
